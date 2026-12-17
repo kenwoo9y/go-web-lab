@@ -1,0 +1,17 @@
+pre-commit:
+  parallel: true
+  commands:
+    secrets:
+      run: git secrets --pre_commit_hook --
+    fmt:
+      glob: "*.go"
+      run: gofmt -l {staged_files}
+      fail_text: "gofmt failed: run `mise run fmt` and re-stage"
+    lint:
+      glob: "*.go"
+      run: golangci-lint run ./...
+
+pre-push:
+  commands:
+    test:
+      run: go test ./...
