@@ -36,3 +36,19 @@ lefthookで以下を自動実行します。
 
 - `pre-commit`: シークレット検知(git-secrets) → fmt/lint(変更されたGoファイルのみ)
 - `pre-push`: go test
+
+## データベース (PostgreSQL)
+
+Docker ComposeでPostgreSQL 18を起動します。接続情報は`.env`で上書きできます（未作成の場合はデフォルト値を使用）。
+
+```sh
+cp .env.example .env   # 任意
+mise run db:up         # 起動 (healthyになるまで待機)
+mise run db:psql       # psqlで接続
+mise run db:down       # 停止
+mise run db:reset      # 停止してデータも削除
+```
+
+- 接続文字列(ホストから): `postgres://app:password@localhost:5432/app?sslmode=disable`
+- `db/init/`の`*.sql`はボリュームが空の初回起動時のみ実行されます
+- APIサーバーのコンテナは`docker compose --profile app up --build`で起動します（`./cmd/api`実装後）

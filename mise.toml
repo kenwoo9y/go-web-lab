@@ -34,3 +34,22 @@ run = "go mod tidy"
 [tasks."hooks:install"]
 description = "Install git hooks via lefthook"
 run = "lefthook install"
+[tasks."db:up"]
+description = "Start PostgreSQL container"
+run = "docker compose up -d --wait db"
+
+[tasks."db:down"]
+description = "Stop containers"
+run = "docker compose down"
+
+[tasks."db:reset"]
+description = "Stop containers and delete the DB volume"
+run = "docker compose down -v"
+
+[tasks."db:psql"]
+description = "Open psql in the DB container"
+run = "docker compose exec db sh -c 'psql -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\"'"
+
+[tasks."db:logs"]
+description = "Tail PostgreSQL logs"
+run = "docker compose logs -f db"
