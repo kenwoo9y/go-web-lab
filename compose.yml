@@ -1,38 +1,96 @@
+# Docker Compose の設定。複数のコンテナ（DB、マイグレーション、API）をまとめて起動する。
+#
+#   docker compose up -d db                  # DBだけを起動（mise run db:up）
+#   docker compose --profile app up --build  # DB → migrate → api の順にすべて起動
+#
+# ${名前:-既定値} は、環境変数（または同じディレクトリの .env）の値を使い、
+# なければ既定値を使うという書き方。.env.example をコピーして .env を作ると上書きできる。
+
 services:
+  # ---------------------------------------------------------------------------
+  # PostgreSQL
+  # ---------------------------------------------------------------------------
   db:
+    # alpine 版は、軽量な Alpine Linux をもとにした小さいイメージ。
     image: postgres:18-alpine
     container_name: go-web-lab-db
+
+    # 公式イメージは、初回起動時にこの値でユーザーとデータベースを作る。
+    # データが残っている（ボリュームが空でない）ときは無視されるので、
+    # あとから変えた場合は mise run db:reset でデータを消す必要がある。
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-app}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
       POSTGRES_DB: ${POSTGRES_DB:-app}
       TZ: Asia/Tokyo
+
+    # "ホスト側のポート:コンテナ側のポート"。
+    # ホスト側を 5433 にしているのは、Macに直接インストールしたPostgreSQLが
+    # 5432 を使っていると、そちらに接続されてしまうため。
+    # コンテナどうし（migrate や api から db へ）は、コンテナ側の 5432 でつながる。
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
+
     volumes:
+      # 名前付きボリューム（下の volumes: で定義）にデータを保存する。
+      # コンテナを削除してもデータは残る。消すのは docker compose down -v のとき。
       # PostgreSQL 18以降のイメージは /var/lib/postgresql をマウントする
+      # （17以前は /var/lib/postgresql/data だった）。
       - db-data:/var/lib/postgresql
-      # 初回起動時(ボリュームが空のとき)に *.sql / *.sh が実行される
-      - ./db/init:/docker-entrypoint-initdb.d:ro
+
+    # コンテナが「起動した」だけでなく「接続を受け付けられる」状態かを確かめる。
+    # 下の depends_on の condition: service_healthy は、これが成功するまで待つ。
+    # pg_isready は、PostgreSQLが接続を受け付けているかを調べる付属のコマンド。
+    # $$ は、Compose に変数として展開させず、コンテナの中のシェルに $ を渡すための書き方。
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
-  # APIサーバー (./cmd/api 実装後に `docker compose --profile app up` で起動)
+  # ---------------------------------------------------------------------------
+  # マイグレーション
+  # ---------------------------------------------------------------------------
+  # 起動すると、未適用のマイグレーションを流して終了する（常駐しない）。
+  migrate:
+    # profiles を付けたサービスは、--profile app を指定したときだけ起動する。
+    # 普段の docker compose up では、DBだけが起動する。
+    profiles: ["app"]
+    build:
+      context: .
+    # api と同じイメージ名にして、同じイメージを使い回す。
+    image: go-web-lab:local
+    # Dockerfile の ENTRYPOINT (/app/api) を上書きして、migrate を実行する。
+    entrypoint: ["/app/migrate"]
+    environment:
+      # ホスト名の "db" は、上のサービス名。Compose のネットワークの中では、
+      # サービス名がそのままホスト名として使える。
+      # コンテナの中から見た localhost はコンテナ自身なので、ここに localhost は使えない。
+      DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-password}@db:5432/${POSTGRES_DB:-app}?sslmode=disable
+    depends_on:
+      db:
+        # DBのヘルスチェックが成功するまで、起動を待つ。
+        condition: service_healthy
+
+  # ---------------------------------------------------------------------------
+  # APIサーバー
+  # ---------------------------------------------------------------------------
   api:
     profiles: ["app"]
     build:
       context: .
+    image: go-web-lab:local
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-password}@db:5432/${POSTGRES_DB:-app}?sslmode=disable
       PORT: "8080"
     ports:
       - "${API_PORT:-8080}:8080"
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        # migrate が正常に終了する（終了コード0）まで待つ。
+        # マイグレーションに失敗したら、api は起動しない。
+        condition: service_completed_successfully
 
+# 名前付きボリュームの定義。実体の場所は Docker が管理する。
 volumes:
   db-data:
