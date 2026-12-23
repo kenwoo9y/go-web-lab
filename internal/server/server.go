@@ -13,6 +13,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/kenwoo9y/go-web-lab/internal/store"
 )
 
 // Pinger は、DBにつながるかを確かめられるもの。
@@ -31,13 +33,33 @@ type Pinger interface {
 	PingContext(ctx context.Context) error
 }
 
-// Server は、ハンドラーが使うもの（DBやロガーなど）をまとめた構造体。
+// Deps は、サーバーが使うもの（依存するもの）をまとめた構造体。New に渡す。
 //
-// ハンドラーをこの構造体のメソッドにすると、s.db や s.logger として使える。
+// 引数を New(db, users, tasks, logger) のように並べると、
+// 数が増えたときに順番を間違えやすく、読んでも何を渡しているかわかりにくい。
+// 構造体にすると、server.Deps{Users: ..., Logger: ...} と名前付きで書ける。
+// テストで使わないもの（ヘルスチェックのテストなら Users など）は、書かなければ nil になる。
+//
+// Users と Tasks は、インターフェースではなく具体的な型（*store.UserStore）にしている。
+// ハンドラーのテストは本物のDBで行う方針なので、偽物に差し替える必要がないため。
+// 「インターフェースは、差し替える必要が出てから作る」のもGoでよく言われる考え方。
+// 一方 DB は、DBなしで「DBが落ちたとき」を試したいので、Pinger インターフェースにしている。
+type Deps struct {
+	DB     Pinger
+	Users  *store.UserStore
+	Tasks  *store.TaskStore
+	Logger *slog.Logger
+}
+
+// Server は、ハンドラーが使うもの（DBやロガーなど）を持つ構造体。
+//
+// ハンドラーをこの構造体のメソッドにすると、s.db や s.users として使える。
 // グローバル変数に置くより、何に依存しているかがはっきりし、テストで差し替えやすい。
 // フィールド名が小文字なので、パッケージの外からは触れない。
 type Server struct {
 	db     Pinger
+	users  *store.UserStore
+	tasks  *store.TaskStore
 	logger *slog.Logger
 }
 
@@ -47,8 +69,8 @@ type Server struct {
 // net/http では「リクエストを処理できるもの」はすべてこの型として扱う。
 // *Server を返さずに http.Handler を返しているのは、
 // 呼び出し側（cmd/api）は http.Server に渡すだけで、中身を知る必要がないため。
-func New(db Pinger, logger *slog.Logger) http.Handler {
-	s := &Server{db: db, logger: logger}
+func New(d Deps) http.Handler {
+	s := &Server{db: d.DB, users: d.Users, tasks: d.Tasks, logger: d.Logger}
 
 	// ServeMux は、リクエストのメソッドとパスを見て、登録したハンドラーに振り分ける。
 	//
@@ -65,6 +87,22 @@ func New(db Pinger, logger *slog.Logger) http.Handler {
 	// 呼ばれたときには s が束縛されているので、中で s.db を使える。
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
+
+	// ユーザーのAPI（ハンドラーは users.go）。
+	// 同じパス "/users/{username}" でも、メソッドごとに別のハンドラーを登録できる。
+	// "/users/{username}/tasks" は "/users/{username}" とは別のパターンとして扱われる
+	// （{username} は "/" をまたがない1区切りぶんにだけ合う）。
+	mux.HandleFunc("POST /users", s.handleCreateUser)
+	mux.HandleFunc("GET /users/{username}", s.handleGetUser)
+	mux.HandleFunc("PATCH /users/{username}", s.handleUpdateUser)
+	mux.HandleFunc("DELETE /users/{username}", s.handleDeleteUser)
+	mux.HandleFunc("GET /users/{username}/tasks", s.handleListUserTasks)
+
+	// タスクのAPI（ハンドラーは tasks.go）。
+	mux.HandleFunc("POST /tasks", s.handleCreateTask)
+	mux.HandleFunc("GET /tasks/{publicId}", s.handleGetTask)
+	mux.HandleFunc("PATCH /tasks/{publicId}", s.handleUpdateTask)
+	mux.HandleFunc("DELETE /tasks/{publicId}", s.handleDeleteTask)
 
 	// mux をミドルウェアで包んで返す。
 	// すべてのリクエストは、まず logRequests を通り、その中から mux に渡される。

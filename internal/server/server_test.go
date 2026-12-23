@@ -57,7 +57,7 @@ func TestHealth(t *testing.T) {
 		// Go 1.22 から、for ループの変数（tt）はループのたびに新しく作られるようになった。
 		// それより前は、クロージャの中で使う前に tt := tt とコピーする必要があった。
 		t.Run(tt.name, func(t *testing.T) {
-			h := server.New(fakeDB{err: tt.pingErr}, logger)
+			h := server.New(server.Deps{DB: fakeDB{err: tt.pingErr}, Logger: logger})
 
 			// httptest を使うと、実際にポートを開かずにハンドラーをテストできる。
 			//   - httptest.NewRequest: テスト用のリクエストを作る。
@@ -86,7 +86,7 @@ func TestHealth(t *testing.T) {
 // TestMethodNotAllowed は、登録していないメソッドで呼ぶと 405 が返ることを確かめる。
 // "GET /healthz" と登録しただけで、POST には ServeMux が自動で 405 を返す。
 func TestMethodNotAllowed(t *testing.T) {
-	h := server.New(fakeDB{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := server.New(server.Deps{DB: fakeDB{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/healthz", nil))
 

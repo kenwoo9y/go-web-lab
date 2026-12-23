@@ -21,6 +21,7 @@ import (
 
 	"github.com/kenwoo9y/go-web-lab/internal/database"
 	"github.com/kenwoo9y/go-web-lab/internal/server"
+	"github.com/kenwoo9y/go-web-lab/internal/store"
 )
 
 // main と run を分けている理由は cmd/migrate/main.go のコメントを参照。
@@ -75,9 +76,15 @@ func run(logger *slog.Logger) error {
 		Addr: net.JoinHostPort("", port),
 
 		// リクエストを処理するハンドラー。ルーティングは internal/server で組み立てる。
-		// *sql.DB を渡しているが、server.New が受け取るのは Pinger インターフェース。
+		// DB には *sql.DB を渡しているが、Deps.DB の型は Pinger インターフェース。
 		// *sql.DB は PingContext メソッドを持っているので、自動的にそのインターフェースを満たす。
-		Handler: server.New(db, logger),
+		// store も同じ *sql.DB（コネクションプール）を共有する。
+		Handler: server.New(server.Deps{
+			DB:     db,
+			Users:  store.NewUserStore(db),
+			Tasks:  store.NewTaskStore(db),
+			Logger: logger,
+		}),
 
 		// タイムアウトの設定。既定値はどれも0（無制限）で、そのままだと危ない。
 		//   - ReadHeaderTimeout: リクエストのヘッダーを読み終えるまでの時間。
