@@ -75,7 +75,7 @@ docker compose --profile app up --build  # コンテナで起動 (migrate → ap
 
 ### エンドポイント
 
-API仕様の詳細は [`docs/openapi.yml`](docs/openapi.yml)（OpenAPI 3.1）にあります。
+API仕様の詳細は [`api/openapi.yaml`](api/openapi.yaml)（OpenAPI 3.1）にあります。
 
 | メソッド | パス | 内容 | 主なステータス |
 |---|---|---|---|

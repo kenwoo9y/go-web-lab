@@ -4,7 +4,7 @@ lefthook = "latest"
 golangci-lint = "latest"
 
 [env]
-# .env があれば読み込む。DATABASE_URL が未設定なら compose.yml のDBを指す
+# .env があれば読み込む。DATABASE_URL が未設定なら compose.yaml のDBを指す
 _.file = { path = ".env", redact = false }
 DATABASE_URL = "{{ env.DATABASE_URL | default(value=\"postgres://app:password@localhost:5433/app?sslmode=disable\") }}"
 

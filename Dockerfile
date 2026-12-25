@@ -50,7 +50,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/ /app/
 
 # EXPOSE は「このポートを使う」という説明で、実際にポートを公開するわけではない。
-# 公開するのは compose.yml の ports（または docker run -p）。
+# 公開するのは compose.yaml の ports（または docker run -p）。
 EXPOSE 8080
 
 # root 以外のユーザーで実行する。
@@ -61,5 +61,5 @@ USER nonroot:nonroot
 # ["...", "..."] の形（exec形式）で書くと、シェルを通さずに直接起動する。
 # こうすると docker stop の SIGTERM がアプリに直接届き、
 # cmd/api のグレースフルシャットダウンが働く。
-# compose.yml の migrate サービスは、entrypoint を /app/migrate に上書きして使っている。
+# compose.yaml の migrate サービスは、entrypoint を /app/migrate に上書きして使っている。
 ENTRYPOINT ["/app/api"]
