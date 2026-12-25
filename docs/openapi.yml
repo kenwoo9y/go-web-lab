@@ -1,0 +1,520 @@
+openapi: 3.1.0
+
+info:
+  title: go-web-lab API
+  version: 0.1.0
+  description: |
+    ユーザーとタスクを管理するREST API。
+
+    - リクエストとレスポンスのボディはJSON（`application/json`）。
+    - エラーはすべて `{"error": "メッセージ"}` の形で返す。
+    - 日時はUTCのRFC 3339形式（例: `2026-12-24T01:02:03.456Z`）。日付は `YYYY-MM-DD` 形式。
+    - PATCH は部分更新。送ったキーだけを更新し、`null` を送るとその項目を消す（必須の項目は `null` 不可）。
+    - リクエストのボディに知らないキーがあると 400 になる。ボディの上限は 1MiB。
+
+servers:
+  - url: http://localhost:8080
+    description: ローカル（`mise run run` または `docker compose --profile app up`）
+
+tags:
+  - name: Health
+    description: 稼働確認
+  - name: User
+    description: ユーザー
+  - name: Task
+    description: タスク
+
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Check the server and database
+      operationId: getHealth
+      responses:
+        "200":
+          description: サーバーとDBが動いている
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: ok
+        "503":
+          description: DBに接続できない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: unavailable
+
+  /users:
+    post:
+      tags: [User]
+      summary: Create a user
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+            example:
+              username: alice
+              email: alice@example.com
+              firstName: Alice
+      responses:
+        "201":
+          description: User created
+          headers:
+            Location:
+              description: 作成したユーザーのURL（例 `/users/alice`）
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: Username or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                username:
+                  value:
+                    error: username already exists
+                email:
+                  value:
+                    error: email already exists
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /users/{username}:
+    parameters:
+      - $ref: "#/components/parameters/Username"
+    get:
+      tags: [User]
+      summary: Get a user by username
+      operationId: getUser
+      responses:
+        "200":
+          description: User found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      tags: [User]
+      summary: Update a user
+      operationId: updateUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+            example:
+              email: null
+              lastName: Smith
+      responses:
+        "200":
+          description: User updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "409":
+          description: Username or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                username:
+                  value:
+                    error: username already exists
+                email:
+                  value:
+                    error: email already exists
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    delete:
+      tags: [User]
+      summary: Delete a user
+      operationId: deleteUser
+      description: タスクを持っているユーザーは削除できない（先にタスクを削除する）。
+      responses:
+        "204":
+          description: User deleted
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "409":
+          description: The user still has tasks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: user has tasks
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /users/{username}/tasks:
+    parameters:
+      - $ref: "#/components/parameters/Username"
+    get:
+      tags: [User]
+      summary: Get a user's tasks
+      operationId: listUserTasks
+      description: 作成順に返す。タスクがなければ空の配列。
+      responses:
+        "200":
+          description: Tasks found
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Task"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /tasks:
+    post:
+      tags: [Task]
+      summary: Create a task
+      operationId: createTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTaskRequest"
+            example:
+              title: write report
+              dueDate: "2026-12-31"
+              ownerId: alice
+      responses:
+        "201":
+          description: Task created
+          headers:
+            Location:
+              description: 作成したタスクのURL（例 `/tasks/8f976c17-aea1-40c5-b1e4-ab72a4aa0433`）
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "400":
+          description: 入力が正しくない、または `ownerId` のユーザーが存在しない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                validation:
+                  value:
+                    error: title is required
+                ownerNotFound:
+                  value:
+                    error: owner not found
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /tasks/{publicId}:
+    parameters:
+      - $ref: "#/components/parameters/PublicId"
+    get:
+      tags: [Task]
+      summary: Get a task by publicId
+      operationId: getTask
+      responses:
+        "200":
+          description: Task found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "404":
+          $ref: "#/components/responses/TaskNotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      tags: [Task]
+      summary: Update a task
+      operationId: updateTask
+      description: 持ち主（`ownerId`）は変更できない。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTaskRequest"
+            example:
+              status: done
+              dueDate: null
+      responses:
+        "200":
+          description: Task updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/TaskNotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    delete:
+      tags: [Task]
+      summary: Delete a task
+      operationId: deleteTask
+      responses:
+        "204":
+          description: Task deleted
+        "404":
+          $ref: "#/components/responses/TaskNotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+components:
+  parameters:
+    Username:
+      name: username
+      in: path
+      required: true
+      description: ユーザー名
+      schema:
+        type: string
+      example: alice
+    PublicId:
+      name: publicId
+      in: path
+      required: true
+      description: タスクの公開ID（UUID）。UUIDの形でない値は 404 になる。
+      schema:
+        type: string
+        format: uuid
+      example: 8f976c17-aea1-40c5-b1e4-ab72a4aa0433
+
+  responses:
+    BadRequest:
+      description: リクエストのボディが正しくない（JSONの形、知らないキー、入力の制限）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: username is required
+    UserNotFound:
+      description: User not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: user not found
+    TaskNotFound:
+      description: Task not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: task not found
+    InternalServerError:
+      description: サーバー内部のエラー（詳細はサーバーのログにだけ出す）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: internal server error
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]
+
+    # ------------------------------------------------------------------ User
+    User:
+      type: object
+      required: [username, email, firstName, lastName, createdAt, updatedAt]
+      properties:
+        username:
+          type: string
+          example: alice
+        email:
+          type: [string, "null"]
+          format: email
+          example: alice@example.com
+        firstName:
+          type: [string, "null"]
+          example: Alice
+        lastName:
+          type: [string, "null"]
+          example: null
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-12-24T01:02:03.456Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-12-24T01:02:03.456Z"
+
+    CreateUserRequest:
+      type: object
+      required: [username]
+      additionalProperties: false
+      properties:
+        username:
+          $ref: "#/components/schemas/UsernameValue"
+        email:
+          $ref: "#/components/schemas/NullableEmail"
+        firstName:
+          $ref: "#/components/schemas/NullableName"
+        lastName:
+          $ref: "#/components/schemas/NullableName"
+
+    UpdateUserRequest:
+      type: object
+      description: 送ったキーだけを更新する。`null` を送るとその項目を消す（`username` は `null` 不可）。
+      additionalProperties: false
+      properties:
+        username:
+          $ref: "#/components/schemas/UsernameValue"
+        email:
+          $ref: "#/components/schemas/NullableEmail"
+        firstName:
+          $ref: "#/components/schemas/NullableName"
+        lastName:
+          $ref: "#/components/schemas/NullableName"
+
+    UsernameValue:
+      type: string
+      minLength: 1
+      maxLength: 30
+      pattern: "^[A-Za-z0-9_-]+$"
+      description: 半角英数字・`_`・`-` で30文字まで
+    NullableEmail:
+      type: [string, "null"]
+      format: email
+      maxLength: 80
+      description: 80文字までのメールアドレス（`Name <addr>` の形は不可）
+    NullableName:
+      type: [string, "null"]
+      minLength: 1
+      maxLength: 40
+      description: 1〜40文字。消すときは空文字ではなく `null`
+
+    # ------------------------------------------------------------------ Task
+    TaskStatus:
+      type: string
+      enum: [todo, doing, done]
+
+    Task:
+      type: object
+      required: [publicId, title, description, dueDate, status, ownerId, createdAt, updatedAt]
+      properties:
+        publicId:
+          type: string
+          format: uuid
+          example: 8f976c17-aea1-40c5-b1e4-ab72a4aa0433
+        title:
+          type: string
+          example: write report
+        description:
+          type: [string, "null"]
+          example: null
+        dueDate:
+          type: [string, "null"]
+          format: date
+          example: "2026-12-31"
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        ownerId:
+          type: string
+          description: 持ち主のユーザー名
+          example: alice
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreateTaskRequest:
+      type: object
+      required: [title, ownerId]
+      additionalProperties: false
+      properties:
+        title:
+          $ref: "#/components/schemas/TitleValue"
+        description:
+          $ref: "#/components/schemas/NullableDescription"
+        dueDate:
+          $ref: "#/components/schemas/NullableDate"
+        status:
+          description: 省略または `null` なら `todo`
+          type: [string, "null"]
+          enum: [todo, doing, done, null]
+        ownerId:
+          type: string
+          minLength: 1
+          description: 持ち主のユーザー名。存在しないユーザーなら 400
+
+    UpdateTaskRequest:
+      type: object
+      description: 送ったキーだけを更新する。`ownerId` は変更できない（送ると 400）。
+      additionalProperties: false
+      properties:
+        title:
+          $ref: "#/components/schemas/TitleValue"
+        description:
+          $ref: "#/components/schemas/NullableDescription"
+        dueDate:
+          $ref: "#/components/schemas/NullableDate"
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+
+    TitleValue:
+      type: string
+      minLength: 1
+      maxLength: 30
+    NullableDescription:
+      type: [string, "null"]
+      minLength: 1
+      maxLength: 255
+      description: 1〜255文字。消すときは空文字ではなく `null`
+    NullableDate:
+      type: [string, "null"]
+      format: date
+      description: "`YYYY-MM-DD` 形式の日付"
