@@ -73,6 +73,32 @@ curl localhost:8080/healthz              # {"status":"ok"}
 docker compose --profile app up --build  # コンテナで起動 (migrate → api の順に実行)
 ```
 
+### エンドポイント
+
+API仕様の詳細は [`docs/openapi.yml`](docs/openapi.yml)（OpenAPI 3.1）にあります。
+
+| メソッド | パス | 内容 | 主なステータス |
+|---|---|---|---|
+| GET | `/healthz` | サーバーとDBの稼働確認 | 200 / 503 |
+| POST | `/users` | ユーザーを作成 | 201 / 400 / 409 |
+| GET | `/users/{username}` | ユーザーを取得 | 200 / 404 |
+| PATCH | `/users/{username}` | ユーザーを部分更新 | 200 / 400 / 404 / 409 |
+| DELETE | `/users/{username}` | ユーザーを削除 | 204 / 404 / 409 |
+| GET | `/users/{username}/tasks` | ユーザーのタスク一覧 | 200 / 404 |
+| POST | `/tasks` | タスクを作成 | 201 / 400 |
+| GET | `/tasks/{publicId}` | タスクを取得 | 200 / 404 |
+| PATCH | `/tasks/{publicId}` | タスクを部分更新 | 200 / 400 / 404 |
+| DELETE | `/tasks/{publicId}` | タスクを削除 | 204 / 404 |
+
+エラーはすべて `{"error": "メッセージ"}` の形で返します。
+
+```sh
+curl -X POST localhost:8080/users -d '{"username":"alice","email":"alice@example.com"}'
+curl -X PATCH localhost:8080/users/alice -d '{"email":null,"firstName":"Alice"}'
+curl -X POST localhost:8080/tasks -d '{"title":"write report","dueDate":"2026-12-31","ownerId":"alice"}'
+curl -X PATCH localhost:8080/tasks/<publicId> -d '{"status":"done"}'
+```
+
 ## テスト
 
 `DATABASE_URL`が設定されていると、実際のDBを使う結合テストも実行されます（使い捨てのスキーマを作るので既存のデータには触れません）。未設定の場合はスキップされます。
